@@ -5,6 +5,18 @@ export type Job = {
   seconds: number;
 };
 
+export type Secrets = Record<string, string[]>;
+
+export type Message = {
+  id: number;
+  host: string;
+  port: number;
+  encrypted: boolean;
+  requests: string[];
+  size: number;
+  data: string;
+};
+
 export type Step = {
   package: string;
   action: "install" | "load";
@@ -14,6 +26,8 @@ export type Step = {
   incomplete: boolean;
   output: string;
   lookups: string[];
+  names: Record<string, string>;
+  messages: Message[];
   trace: string;
 };
 

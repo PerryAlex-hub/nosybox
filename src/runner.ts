@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { createSocket } from "node:dgram";
 import { chmodSync, chownSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { certificateFile, startInternet, startRecording, takeRecording } from "./internet.ts";
 import type { BoxResult, Job, Step } from "./types.ts";
 
-const job: Job = JSON.parse(process.env.NOSYBOX_JOB!);
+const job: Job = JSON.parse(readFileSync("/nosybox/job.json", "utf8"));
 const app = "/work/app";
 const user = 1000;
 const maxTrace = 100 * 1024 * 1024;
@@ -49,28 +49,6 @@ function placeBait() {
   }
 }
 
-let lookups = new Set<string>();
-
-function startNameServer(): Promise<void> {
-  const server = createSocket("udp4");
-  server.on("message", (query, client) => {
-    const labels: string[] = [];
-    let at = 12;
-    while (at < query.length && query[at]! > 0) {
-      labels.push(query.toString("latin1", at + 1, at + 1 + query[at]!));
-      at += query[at]! + 1;
-    }
-    if (labels.length > 0) lookups.add(labels.join(".").toLowerCase());
-    const answer = Buffer.from(query.subarray(0, at + 5));
-    if (answer.length < 17) return;
-    answer.writeUInt16BE(0x8183, 2);
-    answer.fill(0, 6, 12);
-    server.send(answer, client.port, client.address);
-  });
-  writeFileSync("/etc/resolv.conf", "nameserver 127.0.0.1\n");
-  return new Promise((resolve) => server.bind(53, "127.0.0.1", resolve));
-}
-
 function stopPackageProcesses() {
   for (const pid of readdirSync("/proc").filter((name) => /^\d+$/.test(name))) {
     try {
@@ -83,7 +61,7 @@ function stopPackageProcesses() {
 
 function runStep(info: Pick<Step, "package" | "action" | "command">, folder: string, argv: string[], extraEnv: Record<string, string>): Promise<Step> {
   const tracePath = `/trace/${process.hrtime.bigint()}`;
-  lookups = new Set();
+  startRecording();
   const child = spawn("strace", ["-f", "-qq", "-y", "-s", "4096", "-u", "node", "-e", `trace=${calls}`, "-e", "signal=none", "-o", tracePath, ...argv], {
     cwd: folder,
     stdio: ["ignore", "pipe", "pipe"],
@@ -93,6 +71,7 @@ function runStep(info: Pick<Step, "package" | "action" | "command">, folder: str
       PATH: `${join(folder, "node_modules/.bin")}:${app}/node_modules/.bin:/usr/local/bin:/usr/bin:/bin`,
       INIT_CWD: app,
       npm_config_user_agent: `npm/11.0.0 node/${process.version} linux ${process.arch} workspaces/false`,
+      NODE_EXTRA_CA_CERTS: certificateFile,
       ...job.env,
       ...extraEnv,
     },
@@ -118,7 +97,8 @@ function runStep(info: Pick<Step, "package" | "action" | "command">, folder: str
       clearInterval(watch);
       const trace = existsSync(tracePath) && !incomplete ? readFileSync(tracePath, "utf8") : "";
       if (!/execve\(.* = 0$/m.test(trace)) incomplete = true;
-      resolve({ ...info, exitCode, timedOut, incomplete, output, lookups: [...lookups], trace });
+      const { tooMuch, ...recording } = takeRecording();
+      resolve({ ...info, exitCode, timedOut, incomplete: incomplete || tooMuch, output, trace, ...recording });
     });
   });
 }
@@ -133,7 +113,9 @@ function installCommands({ folder, manifest }: Package): [string, string][] {
 
 mkdirSync("/trace", { mode: 0o700 });
 placeBait();
-await startNameServer();
+await startInternet();
+chmodSync("/nosybox", 0o711);
+chmodSync("/nosybox/job.json", 0o600);
 
 const target = Object.keys(readManifest(app).dependencies ?? {})[0]!;
 const packages = findPackages(app);

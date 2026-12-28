@@ -14,7 +14,7 @@ npm run check
 npm test
 ```
 
-`npm run test:unit` runs only the tests that don't need Docker. To use your own box image, set `NOSYBOX_IMAGE`. It needs Node 24, `strace` and a `/work` folder owned by the `node` user.
+`npm run test:unit` runs only the tests that don't need Docker. To use your own box image, set `NOSYBOX_IMAGE`. It needs the programs listed in `box/Dockerfile` and a `/work` folder owned by the `node` user.
 
 ## Branches
 
@@ -36,6 +36,8 @@ npm test
 | `src/docker.ts` | Downloads the package and starts the box |
 | `src/bait.ts` | Makes the fake secrets |
 | `src/runner.ts` | Runs inside the box, and records each step |
+| `src/internet.ts` | Runs inside the box, and pretends to be the internet |
+| `src/leaks.ts` | Looks for the fake secrets in what was sent |
 | `src/trace.ts` | Turns the recording into events |
 | `src/report.ts` | Prints the result |
 | `box/Dockerfile` | The box itself |

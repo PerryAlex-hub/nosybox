@@ -1,13 +1,20 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { createBait } from "./bait.ts";
-import type { BoxResult, Job } from "./types.ts";
+import type { BoxResult, Job, Secrets } from "./types.ts";
 
 export type Options = { seconds: number; memory: string; cpus: string; registry?: string };
 
 const maxOutput = 400 * 1024 * 1024;
+const unpackAndRun = `
+let text = "";
+for await (const part of process.stdin) text += part;
+const { mkdirSync, writeFileSync } = await import("node:fs");
+mkdirSync("/nosybox", { mode: 0o700 });
+for (const [name, content] of Object.entries(JSON.parse(text))) writeFileSync("/nosybox/" + name, content);
+await import("/nosybox/runner.js");
+`;
 
 function docker(args: string[], input?: { file: string } | { text: string }): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -52,7 +59,7 @@ export function isPackageName(text: string): boolean {
   return /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(@[a-z0-9.^~<>=*+-]+)?$/i.test(text);
 }
 
-export async function runInBox(spec: string, options: Options, say: (message: string) => void): Promise<BoxResult> {
+export async function runInBox(spec: string, options: Options, say: (message: string) => void): Promise<{ result: BoxResult; secrets: Secrets }> {
   await docker(["version", "--format", "{{.Server.Version}}"]);
   const image = await getImage(say);
   const id = `nosybox-${randomBytes(6).toString("hex")}`;
@@ -78,13 +85,15 @@ export async function runInBox(spec: string, options: Options, say: (message: st
     if (options.registry) install.push("--registry", options.registry);
     await docker(["run", ...limits, "--name", id, "--user", "node", "--workdir", "/work", image, ...install, "--", isFile ? "/work/package.tgz" : spec]);
 
-    say("Running it in a sealed box with fake secrets.");
-    const job: Job = { ...createBait(), seconds: options.seconds };
-    const runner = readFileSync(fileURLToPath(new URL("./runner.js", import.meta.url)), "utf8");
-    const powers = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID", "SYS_PTRACE"].flatMap((name) => ["--cap-add", name]);
+    say("Running it in a sealed box with fake secrets and a fake internet.");
+    const { secrets, ...bait } = createBait();
+    const job: Job = { ...bait, seconds: options.seconds };
+    const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
+    const files = { "package.json": '{"type":"module"}', "job.json": JSON.stringify(job), "runner.js": read("runner.js"), "internet.js": read("internet.js") };
+    const powers = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_ADMIN", "NET_BIND_SERVICE", "SETGID", "SETUID", "SYS_PTRACE"].flatMap((name) => ["--cap-add", name]);
     const output = await docker(["run", ...limits, ...powers, "-i", "--name", id, "--network", "none", "--hostname", "dev-laptop",
-      "-e", `NOSYBOX_JOB=${JSON.stringify(job)}`, image, "node", "--input-type=module", "-"], { text: runner });
-    return JSON.parse(output);
+      image, "node", "--input-type=module", "-e", unpackAndRun], { text: JSON.stringify(files) });
+    return { result: JSON.parse(output), secrets };
   } finally {
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);

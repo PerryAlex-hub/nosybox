@@ -16,7 +16,7 @@ Options:
   --registry <url>     download from another npm registry
   --help               show this help
 
-Exit codes: 0 passed, 1 touched a fake secret, 2 could not tell.`;
+Exit codes: 0 passed, 1 touched or sent a fake secret, 2 could not tell.`;
 
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -39,8 +39,8 @@ async function main(): Promise<number> {
   const seconds = Number(values.timeout);
   if (!(seconds > 0)) throw new Error("--timeout must be a number of seconds.");
 
-  const result = await runInBox(spec, { seconds, memory: values.memory, cpus: values.cpus, registry: values.registry }, (message) => console.error(message));
-  const report = makeReport(result);
+  const { result, secrets } = await runInBox(spec, { seconds, memory: values.memory, cpus: values.cpus, registry: values.registry }, (message) => console.error(message));
+  const report = makeReport(result, secrets);
   console.log(`\n${report.text}`);
   return { pass: 0, fail: 1, unknown: 2 }[report.verdict];
 }
