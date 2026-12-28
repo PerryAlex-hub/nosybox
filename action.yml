@@ -22,6 +22,11 @@ inputs:
     description: Set to false to turn off the pull request comment.
     default: "true"
 
+outputs:
+  report:
+    description: Path to a page that plays the test back.
+    value: ${{ steps.nosybox.outputs.report }}
+
 runs:
   using: composite
   steps:
@@ -29,10 +34,13 @@ runs:
       with:
         node-version: 24
         package-manager-cache: false
-    - shell: bash
+    - id: nosybox
+      shell: bash
       run: |
         npm ci --prefix "$GITHUB_ACTION_PATH" --ignore-scripts --no-audit --no-fund
         npm run build --prefix "$GITHUB_ACTION_PATH"
+        REPORT="$(mktemp -d "$RUNNER_TEMP/nosybox.XXXXXX")/nosybox-report.html"
+        export REPORT
         node "$GITHUB_ACTION_PATH/dist/action.js"
       env:
         GH_TOKEN: ${{ github.token }}

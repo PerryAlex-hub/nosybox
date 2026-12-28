@@ -7,6 +7,10 @@
 
 Installing a package runs code written by strangers. Nosybox runs it first in a sealed box, with fake passwords and a fake internet. Then it tells you what the package opened, what it started and what it tried to send.
 
+![A report page showing a package that stole three fake secrets](docs/report.png)
+
+The picture shows a harmless package written to act like a real attack.
+
 > Status: early development. It isn't on npm yet, and the output may change.
 
 ## Try it
@@ -40,6 +44,16 @@ FAIL
   - my-package@1.0.0 opened ~/.ssh/id_rsa at install.
   - my-package@1.0.0 sent the fake GitHub token to evil.example when loaded.
 ```
+
+## Watch it happen
+
+Add `--report` to save a page that plays the test back:
+
+```sh
+node dist/cli.js electron --report report.html
+```
+
+Open `report.html` in your browser. You can pause, drag through time and open any request to read what was sent. It is one file that works offline, so you can send it to a teammate.
 
 ## Compare two versions
 
@@ -102,6 +116,18 @@ The check fails when a package goes after the fake secrets. These settings are o
 | `registry` | npm | Download from another npm registry |
 | `comment` | `true` | Set to `false` to only use the job summary |
 
+To keep the report page, upload it after the test:
+
+```yaml
+      - uses: PerryAlex-hub/nosybox@main
+        id: nosybox
+      - uses: actions/upload-artifact@v7
+        if: always() && steps.nosybox.outputs.report
+        with:
+          name: nosybox-report
+          path: ${{ steps.nosybox.outputs.report }}
+```
+
 - Pull requests from forks can't comment, so they only get the job summary.
 - Use `pull_request`, not `pull_request_target`, which would give code from forks access to your repository.
 - Only npm's `package-lock.json` works for now, not Yarn's or pnpm's lockfile.
@@ -124,6 +150,7 @@ You can also check a file made by `npm pack`, such as `node dist/cli.js my-packa
 | `--memory` | `1g` | Memory limit for the box |
 | `--cpus` | `2` | CPU limit for the box |
 | `--registry` | npm | Download from another npm registry |
+| `--report` | none | Also save a page that plays the test back |
 | `--summary` | none | Also write the report to this file as Markdown |
 
 Exit codes: `0` means it passed, `1` means it touched or sent a fake secret, `2` means Nosybox could not tell, and `3` means a new version does something the old one didn't.

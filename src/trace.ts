@@ -22,20 +22,24 @@ export function unescape(text: string): string {
   return Buffer.from(bytes).toString();
 }
 
-function joinSplitLines(trace: string): [string, string][] {
-  const waiting = new Map<string, string>();
-  const calls: [string, string][] = [];
+type Call = { pid: string; call: string; at: number };
+
+function joinSplitLines(trace: string): Call[] {
+  const waiting = new Map<string, Call>();
+  const calls: Call[] = [];
   for (const line of trace.split("\n")) {
-    const match = /^(\d+)\s+(.*)$/.exec(line);
+    const match = /^(\d+)\s+(?:(\d+\.\d+)\s+)?(.*)$/.exec(line);
     if (!match) continue;
     const pid = match[1]!;
-    const text = match[2]!;
+    const at = Math.round(Number(match[2] ?? 0) * 1000);
+    const text = match[3]!;
     if (text.endsWith("<unfinished ...>")) {
-      waiting.set(pid, text.slice(0, -"<unfinished ...>".length));
+      waiting.set(pid, { pid, call: text.slice(0, -"<unfinished ...>".length), at });
       continue;
     }
     const resumed = /^<\.\.\. \w+ resumed>/.exec(text);
-    calls.push([pid, resumed ? (waiting.get(pid) ?? "") + text.slice(resumed[0].length) : text]);
+    const start = resumed && waiting.get(pid);
+    calls.push(resumed ? { pid, call: (start?.call ?? "") + text.slice(resumed[0].length), at: start?.at ?? at } : { pid, call: text, at });
   }
   return calls;
 }
@@ -51,7 +55,7 @@ function openedPath(call: string): string {
 export function readTrace(trace: string): StepEvent[] {
   const calls = joinSplitLines(trace);
   const parents = new Map<string, string>();
-  for (const [pid, call] of calls) {
+  for (const { pid, call } of calls) {
     const child = /^(?:clone3?|v?fork)\(.* = (\d+)$/.exec(call);
     if (child) parents.set(child[1]!, pid);
   }
@@ -66,17 +70,20 @@ export function readTrace(trace: string): StepEvent[] {
   };
 
   const events = new Map<string, StepEvent>();
-  const add = (event: StepEvent) => events.set(JSON.stringify(event), event);
+  const add = (event: StepEvent) => {
+    const key = JSON.stringify({ ...event, at: 0 });
+    if (!events.has(key)) events.set(key, event);
+  };
   let first = true;
 
-  for (const [pid, call] of calls) {
+  for (const { pid, call, at } of calls) {
     const name = /^\w+/.exec(call)?.[0] ?? "";
     if (name.startsWith("execve")) {
       if (!call.endsWith(" = 0")) continue;
       const list = call.slice(call.indexOf("["), call.lastIndexOf("]") + 1);
       const program = [...list.matchAll(quoted)].map((match) => unescape(match[1]!));
       programs.set(pid, program);
-      if (!first) add({ kind: "run", program: program.join(" ") });
+      if (!first) add({ at, kind: "run", program: program.join(" ") });
       first = false;
       continue;
     }
@@ -88,9 +95,9 @@ export function readTrace(trace: string): StepEvent[] {
       const opened = !/ = -1 E\w+ \([^()]*\)$/.test(call);
       if (isSecret(path)) {
         const byNpm = path.endsWith("/.npmrc") && argv.slice(0, 2).some((part) => /^\/usr\/local\/(bin\/(npm|npx)$|lib\/node_modules\/npm\/)/.test(part));
-        add({ kind: "secret", path, opened, program, byNpm });
+        add({ at, kind: "secret", path, opened, program, byNpm });
       } else if (opened && /O_(WRONLY|RDWR|CREAT)|^creat/.test(call) && !quiet.some((folder) => inside(path, folder))) {
-        add({ kind: "write", path, program });
+        add({ at, kind: "write", path, program });
       }
       continue;
     }
@@ -99,7 +106,7 @@ export function readTrace(trace: string): StepEvent[] {
     for (const [, port4, ip4, port6, ip6] of call.matchAll(addresses)) {
       const port = port4 ?? port6;
       if (port === "0" || (ip4 === "127.0.0.1" && port === "53")) continue;
-      add({ kind: "connect", address: ip4 ? `${ip4}:${port}` : `[${ip6}]:${port}`, program });
+      add({ at, kind: "connect", address: ip4 ? `${ip4}:${port}` : `[${ip6}]:${port}`, program });
     }
   }
   return [...events.values()];

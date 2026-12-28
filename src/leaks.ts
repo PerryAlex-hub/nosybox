@@ -69,15 +69,15 @@ export function findSecrets(data: Buffer, secrets: Secrets): { found: string[]; 
   return { found: [...found], complete: searched <= maxSearched };
 }
 
-export type Leak = { secret: string; to: string };
+export type Leak = { secret: string; to: string; host: string };
 
 export function findLeaks(step: Step, secrets: Secrets): { leaks: Leak[]; complete: boolean } {
   const leaks: Leak[] = [];
   let complete = true;
-  const search = (data: Buffer, to: string) => {
+  const search = (data: Buffer, host: string, to = host) => {
     const result = findSecrets(data, secrets);
     complete &&= result.complete;
-    leaks.push(...result.found.map((secret) => ({ secret, to })));
+    leaks.push(...result.found.map((secret) => ({ secret, to, host })));
   };
 
   const sent = new Map<string, Buffer[]>();
@@ -89,13 +89,13 @@ export function findLeaks(step: Step, secrets: Secrets): { leaks: Leak[]; comple
   for (const [host, bodies] of sent) if (bodies.length > 1) search(Buffer.concat(bodies), host);
 
   const hosts = new Map<string, string[]>();
-  for (const name of step.lookups) {
+  for (const { name } of step.lookups) {
     const labels = name.split(".");
     const parent = labels.slice(-2).join(".").toLowerCase();
     hosts.set(parent, [...(hosts.get(parent) ?? []), labels.slice(0, -2).join("")]);
   }
   for (const [parent, parts] of hosts) {
-    search(Buffer.from([...parts, parts.join("")].join("\n")), `${parent} (hidden in its web address)`);
+    search(Buffer.from([...parts, parts.join("")].join("\n")), parent, `${parent} (hidden in its web address)`);
   }
   return { leaks: [...new Map(leaks.map((leak) => [JSON.stringify(leak), leak])).values()], complete };
 }

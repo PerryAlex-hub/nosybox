@@ -8,14 +8,16 @@
   },
   "files": [
     "dist",
-    "box"
+    "box",
+    "page/index.html",
+    "page/style.css"
   ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "check": "tsc",
+    "build": "tsc -p tsconfig.build.json && node page/build.ts",
+    "check": "tsc && tsc -p page",
     "test": "npm run build && node --test --test-timeout=120000 test/*.test.ts",
     "test:unit": "node --test test/unit.test.ts",
     "prepack": "npm run build"
