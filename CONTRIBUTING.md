@@ -28,6 +28,12 @@ npm test
 - Add a line to `CHANGELOG.md` if users will notice the change.
 - Avoid code comments unless they are truly needed, and keep them to one short sentence.
 
+## Releases
+
+1. Set the version in `package.json`, and add a section for it in `CHANGELOG.md`.
+2. Merge `dev` into `main`.
+3. Push a tag such as `v0.2.0` from `main`. GitHub tests it, creates the release and publishes it to npm.
+
 ## Project layout
 
 | File | Job |
