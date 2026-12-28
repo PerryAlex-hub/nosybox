@@ -63,7 +63,8 @@ function stopPackageProcesses() {
 function runStep(info: Pick<Step, "package" | "action" | "command" | "loads">, folder: string, argv: string[], extraEnv: Record<string, string>): Promise<Step> {
   const tracePath = `/trace/${process.hrtime.bigint()}`;
   startRecording();
-  const child = spawn("strace", ["-f", "-qq", "-y", "-s", "4096", "-u", "node", "-e", `trace=${calls}`, "-e", "signal=none", "-o", tracePath, ...argv], {
+  const startedAt = Date.now();
+  const child = spawn("strace", ["-f", "-qq", "-ttt", "-y", "-s", "4096", "-u", "node", "-e", `trace=${calls}`, "-e", "signal=none", "-o", tracePath, ...argv], {
     cwd: folder,
     stdio: ["ignore", "pipe", "pipe"],
     env: {
@@ -99,7 +100,7 @@ function runStep(info: Pick<Step, "package" | "action" | "command" | "loads">, f
       const trace = existsSync(tracePath) && !incomplete ? readFileSync(tracePath, "utf8") : "";
       if (!/execve\(.* = 0$/m.test(trace)) incomplete = true;
       const { tooMuch, ...recording } = takeRecording();
-      resolve({ ...info, exitCode, timedOut, incomplete: incomplete || tooMuch, output, trace, ...recording });
+      resolve({ ...info, exitCode, timedOut, incomplete: incomplete || tooMuch, output, trace, startedAt, endedAt: Date.now(), ...recording });
     });
   });
 }
@@ -152,7 +153,7 @@ for (const { item, command } of loading) {
   else {
     const hasCode = readdirSync(item.path, { recursive: true }).some((file) => !String(file).startsWith("node_modules/") && /\.([cm]?js|node|wasm)$/.test(String(file)));
     const loads = hasCode || item.manifest.bin || item.manifest.directories?.bin ? "parts" : "nothing";
-    steps.push({ ...info, loads, exitCode: 0, timedOut: false, incomplete: false, output: "", trace: "", lookups: [], names: {}, messages: [] });
+    steps.push({ ...info, loads, exitCode: 0, timedOut: false, incomplete: false, output: "", trace: "", startedAt: 0, endedAt: 0, lookups: [], names: {}, messages: [] });
   }
 }
 

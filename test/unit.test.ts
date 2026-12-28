@@ -35,8 +35,8 @@ test("knows which program opened a file, even when lines are split", () => {
     `11 openat(AT_FDCWD</home/node>, ".aws/config", O_RDONLY) = -1 ENOENT (No such file or directory)`,
   ].join("\n"));
   assert.deepEqual(events, [
-    { kind: "secret", path: "/home/node/.ssh/id_rsa", opened: true, program: "sh -c x", byNpm: false },
-    { kind: "secret", path: "/home/node/.aws/config", opened: false, program: "sh -c x", byNpm: false },
+    { at: 0, kind: "secret", path: "/home/node/.ssh/id_rsa", opened: true, program: "sh -c x", byNpm: false },
+    { at: 0, kind: "secret", path: "/home/node/.aws/config", opened: false, program: "sh -c x", byNpm: false },
   ]);
 });
 
@@ -70,15 +70,15 @@ test("doesn't invent leaks", () => {
 });
 
 const step = (lookups: string[], bodies: string[]) => ({
-  lookups,
-  messages: bodies.map((body): Message => ({ id: 0, host: "a.example", port: 80, encrypted: false, requests: [], size: 0, data: base64(`POST / HTTP/1.1\r\n\r\n${body}`) })),
+  lookups: lookups.map((name) => ({ name, at: 0 })),
+  messages: bodies.map((body): Message => ({ id: 0, at: 0, host: "a.example", port: 80, encrypted: false, requests: [], size: 0, data: base64(`POST / HTTP/1.1\r\n\r\n${body}`) })),
 }) as unknown as Step;
 
 test("finds a secret split into pieces", () => {
-  assert.deepEqual(findLeaks(step([], [token.slice(0, 20), token.slice(20)]), secrets).leaks, [{ secret: "GitHub token", to: "a.example" }]);
+  assert.deepEqual(findLeaks(step([], [token.slice(0, 20), token.slice(20)]), secrets).leaks, [{ secret: "GitHub token", to: "a.example", host: "a.example" }]);
   const hex = Buffer.from(token).toString("hex");
   const { leaks } = findLeaks(step([`${hex.slice(0, 40)}.evil.example`, `${hex.slice(40)}.Evil.example`], []), secrets);
-  assert.deepEqual(leaks, [{ secret: "GitHub token", to: "evil.example (hidden in its web address)" }]);
+  assert.deepEqual(leaks, [{ secret: "GitHub token", to: "evil.example (hidden in its web address)", host: "evil.example" }]);
 });
 
 test("picks the version before", () => {

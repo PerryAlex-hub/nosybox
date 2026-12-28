@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Nosybox report</title>
+<style>%%STYLE%%</style>
+</head>
+<body>
+<header class="top">
+  <p class="brand">Nosybox</p>
+  <h1 id="title"></h1>
+  <div class="verdict" id="verdict"><strong id="verdict-name"></strong><span id="verdict-text"></span></div>
+  <ul class="reasons" id="reasons"></ul>
+</header>
+
+<main id="main">
+  <section class="stage" id="stage" aria-label="What the package did inside the box">
+    <svg id="lines" aria-hidden="true"></svg>
+    <div class="side" id="secrets"><h2>Fake secrets</h2><ul></ul></div>
+    <div class="middle">
+      <div class="package" id="package"><span class="when" id="when"></span><strong id="who"></strong></div>
+      <p class="now" id="now" aria-live="off"></p>
+    </div>
+    <div class="side" id="hosts"><h2>Fake internet</h2><ul></ul></div>
+  </section>
+
+  <section class="player" aria-label="Playback">
+    <button id="play" type="button">Play</button>
+    <div class="track">
+      <div class="ticks" id="ticks" aria-hidden="true"></div>
+      <input id="position" type="range" min="0" max="1000" value="1000" step="1" aria-label="Position in the recording">
+    </div>
+    <label class="speed">Speed
+      <select id="speed"><option value="0.5">Slow</option><option value="1" selected>Normal</option><option value="3">Fast</option></select>
+    </label>
+  </section>
+
+  <section class="log" aria-label="Everything it did">
+    <div class="log-head">
+      <h2>Everything it did</h2>
+      <div class="filters" id="filters" role="group" aria-label="Show"></div>
+    </div>
+    <div id="steps"></div>
+  </section>
+</main>
+
+<footer>Everything here is fake: the secrets, the internet and the answers. A pass doesn't prove a package is safe.</footer>
+<script type="application/json" id="data">%%DATA%%</script>
+<script type="module">%%SCRIPT%%</script>
+</body>
+</html>

@@ -13,3 +13,4 @@ This project follows [Semantic Versioning](https://semver.org).
 - `nosybox compare` shows what a new version does that the old one didn't.
 - A GitHub Action that tests the packages a pull request adds or updates, and comments the result.
 - `nosybox compare` also accepts two `package-lock.json` files, and `--summary` writes a Markdown report.
+- `--report` saves a page that plays the test back.

@@ -7,7 +7,8 @@ import { compareVersions } from "./compare.ts";
 import { findVersions, isPackageName, prepareBox, runInBox } from "./docker.ts";
 import { readLockfile, type Lockfile } from "./lockfile.ts";
 import { compareLockfiles } from "./project.ts";
-import { makeReport, toMarkdown, type Report } from "./report.ts";
+import { renderPage } from "./page.ts";
+import { makeReport, plainReport, toMarkdown, type Report } from "./report.ts";
 
 const help = `See what an npm package really does before you trust it.
 
@@ -23,6 +24,7 @@ Options:
   --memory <size>      memory limit for the box (default 1g)
   --cpus <number>      CPU limit for the box (default 2)
   --registry <url>     download from another npm registry
+  --report <file>      also save a page that plays the test back
   --summary <file>     also write the report to this file as Markdown
   --help               show this help
 
@@ -44,6 +46,7 @@ async function main(): Promise<number> {
       memory: { type: "string", default: "1g" },
       cpus: { type: "string", default: "2" },
       registry: { type: "string" },
+      report: { type: "string" },
       summary: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -68,7 +71,7 @@ async function main(): Promise<number> {
   let report: Report;
   if (lockfiles) {
     const [older, newer] = specs.map(openLockfile) as [Lockfile, Lockfile];
-    report = await compareLockfiles(older, newer, options, bait, say) ?? { text: "No packages were added or updated.", verdict: "pass" };
+    report = await compareLockfiles(older, newer, options, bait, say) ?? plainReport("No packages were added or updated.", "pass");
   } else if (comparing) {
     const box = await prepareBox(options, say);
     const [older, newer] = specs.length === 2 ? specs as [string, string] : Object.values(await findVersions(box, specs[0]!)) as [string, string];
@@ -79,6 +82,7 @@ async function main(): Promise<number> {
     report = makeReport(await runInBox(box, specs[0]!, bait), bait.secrets);
   }
   console.log(`\n${report.text}`);
+  if (values.report) writeFileSync(values.report, renderPage(report));
   if (values.summary) writeFileSync(values.summary, toMarkdown(report));
   return { pass: 0, fail: 1, unknown: 2, changed: 3 }[report.verdict];
 }

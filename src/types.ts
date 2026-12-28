@@ -8,8 +8,11 @@ export type Job = {
 
 export type Secrets = Record<string, string[]>;
 
+export type Lookup = { name: string; at: number };
+
 export type Message = {
   id: number;
+  at: number;
   host: string;
   port: number;
   encrypted: boolean;
@@ -27,7 +30,9 @@ export type Step = {
   incomplete: boolean;
   loads: "code" | "parts" | "nothing";
   output: string;
-  lookups: string[];
+  startedAt: number;
+  endedAt: number;
+  lookups: Lookup[];
   names: Record<string, string>;
   messages: Message[];
   trace: string;
@@ -40,8 +45,9 @@ export type BoxResult = {
   steps: Step[];
 };
 
-export type StepEvent =
+export type StepEvent = { at: number } & (
   | { kind: "secret"; path: string; opened: boolean; program: string; byNpm: boolean }
   | { kind: "write"; path: string; program: string }
   | { kind: "run"; program: string }
-  | { kind: "connect"; address: string; program: string };
+  | { kind: "connect"; address: string; program: string }
+);

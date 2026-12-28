@@ -6,7 +6,7 @@ import { createServer, isIP, type Socket } from "node:net";
 import { Duplex } from "node:stream";
 import { createSecureContext, TLSSocket, type SecureContext } from "node:tls";
 import { promisify } from "node:util";
-import type { Message } from "./types.ts";
+import type { Lookup, Message } from "./types.ts";
 
 const run = promisify(execFile);
 const folder = "/nosybox/certificates";
@@ -15,7 +15,7 @@ const maxBytes = 5 * 1024 * 1024;
 
 const names = new Map<string, string>();
 const certificates = new Map<string, Promise<SecureContext>>();
-let lookups = new Set<string>();
+let lookups = new Map<string, Lookup>();
 let messages: { message: Message; chunks: Buffer[] }[] = [];
 let bytes = 0;
 
@@ -42,7 +42,7 @@ function startNameServer(): Promise<void> {
     const question = query.subarray(12, at + 5);
     if (labels.length === 0 || at + 5 > query.length) return;
     const name = labels.join(".");
-    lookups.add(name);
+    if (!lookups.has(name)) lookups.set(name, { name, at: Date.now() });
     const isAddress = query.readUInt16BE(at + 1) === 1;
     const header = Buffer.alloc(12);
     query.copy(header, 0, 0, 2);
@@ -87,7 +87,7 @@ const http = createHttpServer((request, response) => {
 http.on("clientError", () => {});
 
 function record(socket: Socket, host: string, port: number, encrypted: boolean) {
-  const entry = { message: { id: messages.length, host, port, encrypted, requests: [], data: "", size: 0 } as Message, chunks: [] as Buffer[] };
+  const entry = { message: { id: messages.length, at: Date.now(), host, port, encrypted, requests: [], data: "", size: 0 } as Message, chunks: [] as Buffer[] };
   messages.push(entry);
   // Node's HTTP server reads straight from a real socket, which would skip the recording.
   const relay = new Duplex({
@@ -138,14 +138,14 @@ export async function startInternet() {
 }
 
 export function startRecording() {
-  lookups = new Set();
+  lookups = new Map();
   messages = [];
   bytes = 0;
 }
 
 export function takeRecording() {
   return {
-    lookups: [...lookups],
+    lookups: [...lookups.values()],
     names: Object.fromEntries(names),
     messages: messages.map(({ message, chunks }) => ({ ...message, data: Buffer.concat(chunks).toString("base64") })),
     tooMuch: bytes > maxBytes,
