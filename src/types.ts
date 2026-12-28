@@ -1,0 +1,44 @@
+export type Job = {
+  home: string;
+  files: Record<string, string>;
+  env: Record<string, string>;
+  seconds: number;
+};
+
+export type Secrets = Record<string, string[]>;
+
+export type Message = {
+  id: number;
+  host: string;
+  port: number;
+  encrypted: boolean;
+  requests: string[];
+  size: number;
+  data: string;
+};
+
+export type Step = {
+  package: string;
+  action: "install" | "load";
+  command: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  incomplete: boolean;
+  output: string;
+  lookups: string[];
+  names: Record<string, string>;
+  messages: Message[];
+  trace: string;
+};
+
+export type BoxResult = {
+  target: string;
+  packages: string[];
+  steps: Step[];
+};
+
+export type StepEvent =
+  | { kind: "secret"; path: string; opened: boolean; program: string; byNpm: boolean }
+  | { kind: "write"; path: string; program: string }
+  | { kind: "run"; program: string }
+  | { kind: "connect"; address: string; program: string };

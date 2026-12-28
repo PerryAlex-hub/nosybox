@@ -1,0 +1,22 @@
+import { analyse, clean, count, short } from "./analyse.ts";
+import type { BoxResult, Secrets } from "./types.ts";
+
+export type Report = { text: string; verdict: "pass" | "fail" | "unknown" | "changed" };
+
+export function makeReport(result: BoxResult, secrets: Secrets): Report {
+  const steps = analyse(result, secrets);
+  const lines = [`${clean(result.target)} (${count(result.packages.length, "package")} in total)`, ""];
+  for (const step of steps) {
+    lines.push(`${clean(step.package)}, ${step.when}${step.action === "install" ? `: ${short(step.command)}` : ""}`);
+    lines.push(...(step.facts.length > 0 ? step.facts.map(({ text }) => `  - ${text}`) : ["  nothing unusual"]));
+    if (step.note) lines.push(`  (${step.note})`);
+    lines.push("");
+  }
+
+  const problems = steps.flatMap((step) => step.problems.map(({ text }) => `${clean(step.package)} ${text} ${step.when}.`));
+  const unsure = steps.flatMap((step) => step.unsure);
+  if (problems.length > 0) lines.push("FAIL", ...problems.map((problem) => `  - ${problem}`));
+  else if (unsure.length > 0) lines.push("NOT SURE", ...unsure.map((reason) => `  - ${reason}`));
+  else lines.push("PASS", "  It didn't touch or send the fake secrets. That doesn't prove it is safe.");
+  return { text: lines.join("\n"), verdict: problems.length > 0 ? "fail" : unsure.length > 0 ? "unknown" : "pass" };
+}
