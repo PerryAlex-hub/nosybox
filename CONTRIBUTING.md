@@ -32,7 +32,7 @@ npm test
 
 1. Set the version in `package.json`, and add a section for it in `CHANGELOG.md`.
 2. Merge `dev` into `main`.
-3. Push a tag such as `v0.2.0` from `main`. GitHub tests it, creates the release and publishes it to npm.
+3. Create a GitHub release from `main` with a new tag such as `v0.2.0`. GitHub tests it, fills in the notes and publishes it to npm.
 
 ## Project layout
 

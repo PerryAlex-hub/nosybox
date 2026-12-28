@@ -31,12 +31,19 @@ jobs:
         run: |
           awk -v heading="## [${TAG#v}]" 'index($0, "## [") == 1 { found = index($0, heading) == 1; next } found && !/^\[/' CHANGELOG.md > notes.md
           test -s notes.md
-          gh release create "$TAG" nosybox-*.tgz --title "$TAG" --notes-file notes.md --verify-tag
+          if gh release view "$TAG" > /dev/null; then
+            gh release edit "$TAG" --title "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file notes.md --verify-tag
+          fi
+          gh release upload "$TAG" nosybox-*.tgz --clobber
       - name: Publish to npm
         run: |
-          status=$(curl -s -o /dev/null -w '%{http_code}' https://registry.npmjs.org/nosybox)
-          if [ "$status" = 404 ]; then
+          found() { curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$1"; }
+          if [ "$(found nosybox)" = 404 ]; then
             echo "::notice::npm needs a person to publish the first version. Later ones are published here."
+          elif [ "$(found "nosybox/${TAG#v}")" = 200 ]; then
+            echo "::notice::This version is already on npm."
           else
             npm publish ./nosybox-*.tgz
           fi
