@@ -1,6 +1,7 @@
 # Nosybox
 
 [![CI](https://github.com/PerryAlex-hub/nosybox/actions/workflows/ci.yml/badge.svg)](https://github.com/PerryAlex-hub/nosybox/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/nosybox)](https://www.npmjs.com/package/nosybox)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **See what an npm package really does before you trust it.**
@@ -11,19 +12,17 @@ Installing a package runs code written by strangers. Nosybox runs it first in a 
 
 The picture shows a harmless package written to act like a real attack.
 
-> Status: early development. It isn't on npm yet, and the output may change.
+> Status: early development. The output may change.
 
 ## Try it
 
 You need [Node 22.18 or newer](https://nodejs.org) and [Docker](https://docs.docker.com/get-started/get-docker/).
 
 ```sh
-git clone https://github.com/PerryAlex-hub/nosybox
-cd nosybox
-npm ci
-npm run build
-node dist/cli.js electron
+npx nosybox electron
 ```
+
+The first run builds the box, which takes a little longer.
 
 ```text
 electron@45.8.2 (13 packages in total)
@@ -50,7 +49,7 @@ FAIL
 Add `--report` to save a page that plays the test back:
 
 ```sh
-node dist/cli.js electron --report report.html
+npx nosybox electron --report report.html
 ```
 
 Open `report.html` in your browser. You can pause, drag through time and open any request to read what was sent. It is one file that works offline, so you can send it to a teammate.
@@ -60,13 +59,13 @@ Open `report.html` in your browser. You can pause, drag through time and open an
 Most attacks arrive as an update to a package people already trust. This compares the newest version with the one before it:
 
 ```sh
-node dist/cli.js compare axios
+npx nosybox compare axios
 ```
 
 Or name both versions:
 
 ```sh
-node dist/cli.js compare core-js@2.6.5 core-js@2.6.12
+npx nosybox compare core-js@2.6.5 core-js@2.6.12
 ```
 
 ```text
@@ -103,7 +102,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: PerryAlex-hub/nosybox@main
+      - uses: PerryAlex-hub/nosybox@v0.1.0
 ```
 
 The check fails when a package goes after the fake secrets. These settings are optional:
@@ -119,7 +118,7 @@ The check fails when a package goes after the fake secrets. These settings are o
 To keep the report page, upload it after the test:
 
 ```yaml
-      - uses: PerryAlex-hub/nosybox@main
+      - uses: PerryAlex-hub/nosybox@v0.1.0
         id: nosybox
       - uses: actions/upload-artifact@v7
         if: always() && steps.nosybox.outputs.report
@@ -135,12 +134,12 @@ To keep the report page, upload it after the test:
 You can compare two lockfiles on your own machine too:
 
 ```sh
-node dist/cli.js compare old/package-lock.json new/package-lock.json
+npx nosybox compare old/package-lock.json new/package-lock.json
 ```
 
 ## Package files
 
-You can also check a file made by `npm pack`, such as `node dist/cli.js my-package-1.0.0.tgz`.
+You can also check a file made by `npm pack`, such as `npx nosybox my-package-1.0.0.tgz`.
 
 ## Options
 
