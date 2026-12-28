@@ -10,6 +10,7 @@ export async function compareLockfiles(older: Lockfile, newer: Lockfile, options
   const box = await prepareBox(options, say);
   const run = async (lockfile: Lockfile, packages: LockedPackage[]) => ({
     ...(packages.length > 0 ? await runInBox(box, { lockfile, only: packages.map(({ folder }) => folder) }, bait) : nothingRan(lockfile)),
+    target: "",
     packages: listPackages(lockfile).map(({ label }) => label),
   });
   const [first, second] = await Promise.all([run(older, before), run(newer, after)]);

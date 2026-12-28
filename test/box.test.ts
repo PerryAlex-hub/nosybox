@@ -136,7 +136,7 @@ test("tests packages at the exact versions in a lockfile", { skip: process.platf
   };
   const [steadyFile, helper, poser, types, subpath] = files as [string, string, string, string, string];
   const older = lock("old", { steady: ["1.0.0", steadyFile], helper: ["1.0.0", helper] });
-  const newer = lock("new", { steady: ["1.0.0", steadyFile], helper: ["1.0.1", poser], "types-only": ["1.0.0", types], "subpath-only": ["1.0.0", subpath] });
+  const newer = lock("new", { "types-only": ["1.0.0", types], steady: ["1.0.0", steadyFile], helper: ["1.0.1", poser], "subpath-only": ["1.0.0", subpath] });
   const summary = join(folder, "summary.md");
   const { code, text } = await nosybox("compare", older, newer, "--summary", summary);
   assert.equal(code, 1, text);
