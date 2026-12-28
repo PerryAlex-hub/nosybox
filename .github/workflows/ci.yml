@@ -25,6 +25,9 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: node dist/cli.js left-pad@1.3.0
+      - run: node dist/cli.js compare left-pad
+      - name: Compare two versions with a known difference
+        run: node dist/cli.js compare core-js@2.6.5 core-js@2.6.12 || test $? -eq 3
 
   unit:
     strategy:

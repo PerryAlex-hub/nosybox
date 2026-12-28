@@ -39,5 +39,7 @@ npm test
 | `src/internet.ts` | Runs inside the box, and pretends to be the internet |
 | `src/leaks.ts` | Looks for the fake secrets in what was sent |
 | `src/trace.ts` | Turns the recording into events |
-| `src/report.ts` | Prints the result |
+| `src/analyse.ts` | Turns events and leaks into facts about each package |
+| `src/compare.ts` | Compares two versions |
+| `src/report.ts` | Prints the result for one version |
 | `box/Dockerfile` | The box itself |

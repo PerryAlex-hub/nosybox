@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
-import { createBait } from "./bait.ts";
-import type { BoxResult, Job, Secrets } from "./types.ts";
+import type { createBait } from "./bait.ts";
+import type { BoxResult, Job } from "./types.ts";
 
 export type Options = { seconds: number; memory: string; cpus: string; registry?: string };
 
@@ -59,44 +59,84 @@ export function isPackageName(text: string): boolean {
   return /^(@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*(@[a-z0-9.^~<>=*+-]+)?$/i.test(text);
 }
 
-export async function runInBox(spec: string, options: Options, say: (message: string) => void): Promise<{ result: BoxResult; secrets: Secrets }> {
-  await docker(["version", "--format", "{{.Server.Version}}"]);
-  const image = await getImage(say);
-  const id = `nosybox-${randomBytes(6).toString("hex")}`;
-  const limits = ["--rm", "--init", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512",
-    "--memory", options.memory, "--memory-swap", options.memory, "--cpus", options.cpus, "--log-driver", "none", "-v", `${id}:/work`];
+export type Box = { image: string; options: Options; say: (message: string) => void };
 
-  const clean = async () => {
-    await docker(["rm", "-f", id]).catch(() => {});
-    await docker(["volume", "rm", "-f", id]).catch(() => {});
-  };
-  const stop = () => void clean().finally(() => process.exit(2));
+const running = new Set<string>();
+
+async function remove(id: string) {
+  await docker(["rm", "-f", id]).catch(() => {});
+  await docker(["volume", "rm", "-f", id]).catch(() => {});
+  running.delete(id);
+}
+
+export async function prepareBox(options: Options, say: (message: string) => void): Promise<Box> {
+  await docker(["version", "--format", "{{.Server.Version}}"]);
+  const stop = () => void Promise.all([...running].map(remove)).finally(() => process.exit(2));
   process.once("SIGINT", stop);
   process.once("SIGTERM", stop);
+  return { image: await getImage(say), options, say };
+}
 
+function limitsFor(id: string, { memory, cpus }: Options): string[] {
+  return ["--rm", "--init", "--name", id, "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512",
+    "--memory", memory, "--memory-swap", memory, "--cpus", cpus, "--log-driver", "none"];
+}
+
+export function pickPrevious(versions: string[], newest: string): string | undefined {
+  const parts = (version: string) => /^(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
+  const order = (first: number[], second: number[]) => first[0]! - second[0]! || first[1]! - second[1]! || first[2]! - second[2]!;
+  const limit = parts(newest.replace(/[-+].*$/, ""));
+  if (!limit) return undefined;
+  return versions
+    .flatMap((version) => { const numbers = parts(version); return numbers && order(numbers, limit) < 0 ? [{ version, numbers }] : []; })
+    .sort((first, second) => order(second.numbers, first.numbers))[0]?.version;
+}
+
+export async function findVersions({ image, options }: Box, spec: string): Promise<{ older: string; newer: string }> {
+  const at = spec.indexOf("@", 1);
+  const name = at < 0 ? spec : spec.slice(0, at);
+  const wanted = at < 0 ? "latest" : spec.slice(at + 1);
+  const id = `nosybox-${randomBytes(6).toString("hex")}`;
+  running.add(id);
+  try {
+    const registry = options.registry ? ["--registry", options.registry] : [];
+    const output = await docker(["run", ...limitsFor(id, options), "--user", "node", image, "npm", "view", name, "versions", "dist-tags", "--json", "--no-update-notifier", ...registry]);
+    const found: { versions: string | string[]; "dist-tags": Record<string, string> } = JSON.parse(output);
+    const versions = [found.versions].flat();
+    const newer = found["dist-tags"][wanted] ?? wanted;
+    if (!versions.includes(newer)) throw new Error(`${name} has no version "${wanted}".`);
+    const older = pickPrevious(versions, newer);
+    if (!older) throw new Error(`${name}@${newer} has no earlier version. Give two versions to compare.`);
+    return { older: `${name}@${older}`, newer: `${name}@${newer}` };
+  } finally {
+    await remove(id);
+  }
+}
+
+export async function runInBox({ image, options, say }: Box, spec: string, bait: ReturnType<typeof createBait>): Promise<BoxResult> {
+  const id = `nosybox-${randomBytes(6).toString("hex")}`;
+  const limits = [...limitsFor(id, options), "-v", `${id}:/work`];
+  running.add(id);
   try {
     const isFile = spec.endsWith(".tgz");
     if (isFile) {
-      await docker(["run", ...limits, "-i", "--name", id, "--network", "none", "--user", "node", image, "sh", "-c", "cat > /work/package.tgz"], { file: spec });
+      await docker(["run", ...limits, "-i", "--network", "none", "--user", "node", image, "sh", "-c", "cat > /work/package.tgz"], { file: spec });
     }
 
     say(`Downloading ${spec} without running it.`);
     const install = ["npm", "install", "--prefix", "/work/app", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error"];
     if (options.registry) install.push("--registry", options.registry);
-    await docker(["run", ...limits, "--name", id, "--user", "node", "--workdir", "/work", image, ...install, "--", isFile ? "/work/package.tgz" : spec]);
+    await docker(["run", ...limits, "--user", "node", "--workdir", "/work", image, ...install, "--", isFile ? "/work/package.tgz" : spec]);
 
-    say("Running it in a sealed box with fake secrets and a fake internet.");
-    const { secrets, ...bait } = createBait();
-    const job: Job = { ...bait, seconds: options.seconds };
+    say(`Running ${spec} in a sealed box with fake secrets and a fake internet.`);
+    const job: Job = { home: bait.home, files: bait.files, env: bait.env, seconds: options.seconds };
     const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
     const files = { "package.json": '{"type":"module"}', "job.json": JSON.stringify(job), "runner.js": read("runner.js"), "internet.js": read("internet.js") };
     const powers = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_ADMIN", "NET_BIND_SERVICE", "SETGID", "SETUID", "SYS_PTRACE"].flatMap((name) => ["--cap-add", name]);
-    const output = await docker(["run", ...limits, ...powers, "-i", "--name", id, "--network", "none", "--hostname", "dev-laptop",
+    const output = await docker(["run", ...limits, ...powers, "-i", "--network", "none", "--hostname", "dev-laptop",
       image, "node", "--input-type=module", "-e", unpackAndRun], { text: JSON.stringify(files) });
-    return { result: JSON.parse(output), secrets };
+    return JSON.parse(output);
   } finally {
-    process.off("SIGINT", stop);
-    process.off("SIGTERM", stop);
-    await clean();
+    await remove(id);
   }
 }

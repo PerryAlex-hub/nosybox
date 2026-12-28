@@ -8,14 +8,15 @@ const run = promisify(execFile);
 export const folder = mkdtempSync(join(tmpdir(), "nosybox-test-"));
 process.on("exit", () => rmSync(folder, { recursive: true, force: true }));
 
-export async function pack(name: string, files: Record<string, string>, manifest: object = {}): Promise<string> {
-  const source = join(folder, name);
+export async function pack(name: string, files: Record<string, string>, manifest: { version?: string; [field: string]: unknown } = {}): Promise<string> {
+  const version = manifest.version ?? "1.0.0";
+  const source = join(folder, `${name}-${version}`);
   for (const [file, content] of Object.entries({ "package.json": JSON.stringify({ name, version: "1.0.0", ...manifest }), ...files })) {
     mkdirSync(dirname(join(source, file)), { recursive: true });
     writeFileSync(join(source, file), content);
   }
   await run("npm", ["pack", "--ignore-scripts", "--pack-destination", folder], { cwd: source });
-  return join(folder, `${name}-1.0.0.tgz`);
+  return join(folder, `${name}-${version}.tgz`);
 }
 
 export async function nosybox(...args: string[]): Promise<{ code: number; text: string }> {
