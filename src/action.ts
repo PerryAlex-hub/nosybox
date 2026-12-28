@@ -1,9 +1,10 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, posix } from "node:path";
 import { createBait } from "./bait.ts";
 import { emptyLockfile, readLockfile, type Lockfile } from "./lockfile.ts";
 import { compareLockfiles } from "./project.ts";
-import { toMarkdown, type Report } from "./report.ts";
+import { renderPage } from "./page.ts";
+import { plainReport, toMarkdown, type Report } from "./report.ts";
 
 const env = (name: string) => process.env[name] ?? "";
 const lockPath = posix.normalize(env("LOCKFILE") || "package-lock.json");
@@ -68,6 +69,10 @@ async function finish(report: Report, onlyUpdate = false) {
   console.log(report.text);
   const markdown = toMarkdown(report);
   if (env("GITHUB_STEP_SUMMARY")) appendFileSync(env("GITHUB_STEP_SUMMARY"), markdown);
+  if (env("REPORT")) {
+    writeFileSync(env("REPORT"), renderPage(report));
+    appendFileSync(env("GITHUB_OUTPUT"), `report=${env("REPORT")}\n`);
+  }
   await comment(markdown, onlyUpdate);
   const bad = report.verdict === "fail" || (env("STRICT") === "true" && report.verdict !== "pass");
   process.exitCode = bad ? 1 : 0;
@@ -77,8 +82,8 @@ try {
   const options = { seconds: Number(env("TIMEOUT")) || 20, memory: "2g", cpus: "2", registry: env("REGISTRY") || undefined };
   const report = await compareLockfiles(await openOld(), openNew(), options, createBait(), (message) => console.log(message));
   if (report) await finish(report);
-  else await finish({ text: "No packages were added or updated.", verdict: "pass" }, true);
+  else await finish(plainReport("No packages were added or updated.", "pass"), true);
 } catch (error) {
-  await finish({ text: `Nosybox could not run: ${(error as Error).message}`, verdict: "unknown" });
+  await finish(plainReport(`Nosybox could not run: ${(error as Error).message}`, "unknown"));
   process.exitCode = 2;
 }

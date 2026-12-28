@@ -46,7 +46,7 @@ export function compareVersions(older: BoxResult, newer: BoxResult, secrets: Sec
   };
   const [oldKey, newKey] = [keyFor(older), keyFor(newer)];
   const scriptFacts = (step: StepFacts): Fact[] =>
-    step.action === "install" ? [{ text: `runs an install script: ${short(step.command)}`, full: `script ${step.command}` }] : [];
+    step.action === "install" ? [{ text: `runs an install script: ${short(step.command)}`, full: `script ${step.command}`, at: step.startedAt, kind: "script" }] : [];
 
   const allKeys = (steps: StepFacts[], key: typeof oldKey) =>
     new Set(steps.flatMap((step) => [...scriptFacts(step), ...step.facts, ...step.problems].map((fact) => key(step, fact))));
@@ -54,6 +54,7 @@ export function compareVersions(older: BoxResult, newer: BoxResult, secrets: Sec
   const isNew = (step: StepFacts, fact: Fact) => !known.has(newKey(step, fact));
   const sentence = (step: StepFacts, { text }: Fact) => `${clean(step.package)} ${text}${text.startsWith("runs an") ? "" : ` ${step.when}`}`;
 
+  for (const step of after) for (const fact of step.facts) fact.fresh = isNew(step, fact);
   const packages = listChanges(older, newer);
   const fresh = [...new Set(after.flatMap((step) => [...scriptFacts(step), ...step.facts].filter((fact) => isNew(step, fact)).map((fact) => sentence(step, fact))))];
   const gone = [...known].filter((key) => !current.has(key)).length;
@@ -77,5 +78,5 @@ export function compareVersions(older: BoxResult, newer: BoxResult, secrets: Sec
   else if (unsure.length > 0) lines.push("NOT SURE", ...unsure.map((reason) => `  - ${reason}`));
   else if (fresh.length + altered.length > 0) lines.push("CHANGED", "  Something is different. Check that it makes sense.");
   else lines.push("SAME", "  Nothing new was seen. That doesn't prove it is safe.");
-  return { text: lines.join("\n"), verdict: problems.length > 0 ? "fail" : unsure.length > 0 ? "unknown" : fresh.length + altered.length > 0 ? "changed" : "pass" };
+  return { title: lines[0]!, steps: after, problems, unsure, text: lines.join("\n"), verdict: problems.length > 0 ? "fail" : unsure.length > 0 ? "unknown" : fresh.length + altered.length > 0 ? "changed" : "pass" };
 }

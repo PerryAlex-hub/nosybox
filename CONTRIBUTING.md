@@ -44,5 +44,6 @@ npm test
 | `src/lockfile.ts` | Reads `package-lock.json` and finds what changed |
 | `src/project.ts` | Tests every changed package in a project |
 | `src/action.ts`, `action.yml` | The GitHub Action |
+| `page`, `src/page.ts` | The report page |
 | `src/report.ts` | Prints the result for one version |
 | `box/Dockerfile` | The box itself |
