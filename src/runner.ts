@@ -1,7 +1,8 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, chownSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { certificateFile, startInternet, startRecording, takeRecording } from "./internet.ts";
+import { listPackages, type LockedPackage } from "./lockfile.ts";
 import type { BoxResult, Job, Step } from "./types.ts";
 
 const job: Job = JSON.parse(readFileSync("/nosybox/job.json", "utf8"));
@@ -15,27 +16,27 @@ const calls = [
 ].join(",");
 
 type Manifest = {
-  name?: string;
-  version?: string;
   scripts?: Record<string, string>;
-  dependencies?: Record<string, string>;
+  bin?: unknown;
+  directories?: { bin?: string };
 };
-type Package = { folder: string; manifest: Manifest };
+type Package = LockedPackage & { path: string; parent: string; manifest: Manifest };
 
-function readManifest(folder: string): Manifest {
-  return JSON.parse(readFileSync(join(folder, "package.json"), "utf8"));
-}
-
-function findPackages(folder: string): Package[] {
-  const modules = join(folder, "node_modules");
-  if (!existsSync(modules)) return [];
-  const names = readdirSync(modules).filter((name) => !name.startsWith(".")).flatMap((name) =>
-    name.startsWith("@") ? readdirSync(join(modules, name)).map((child) => join(name, child)) : [name],
-  );
-  return names.map((name) => join(modules, name)).flatMap((path) => [
-    ...findPackages(path),
-    ...(existsSync(join(path, "package.json")) ? [{ folder: path, manifest: readManifest(path) }] : []),
-  ]);
+function findPackages(): { target: string; packages: Package[]; missing: string[] } {
+  const lockfile = JSON.parse(readFileSync(join(app, "package-lock.json"), "utf8"));
+  const listed = listPackages(lockfile).filter(({ folder }) => !job.only || job.only.includes(folder));
+  const installed = listed.filter(({ folder }) => existsSync(join(app, folder, "package.json")));
+  const depth = ({ folder }: LockedPackage) => folder.split("node_modules/").length;
+  return {
+    target: Object.keys(lockfile.packages[""].dependencies ?? {})[0] ?? "",
+    packages: installed.sort((first, second) => depth(second) - depth(first)).map((item) => ({
+      ...item,
+      path: join(app, item.folder),
+      parent: join(app, item.folder.slice(0, item.folder.lastIndexOf("node_modules/"))),
+      manifest: JSON.parse(readFileSync(join(app, item.folder, "package.json"), "utf8")),
+    })),
+    missing: listed.filter((item) => !installed.includes(item)).map(({ folder }) => folder),
+  };
 }
 
 function placeBait() {
@@ -59,7 +60,7 @@ function stopPackageProcesses() {
   }
 }
 
-function runStep(info: Pick<Step, "package" | "action" | "command">, folder: string, argv: string[], extraEnv: Record<string, string>): Promise<Step> {
+function runStep(info: Pick<Step, "package" | "action" | "command" | "loads">, folder: string, argv: string[], extraEnv: Record<string, string>): Promise<Step> {
   const tracePath = `/trace/${process.hrtime.bigint()}`;
   startRecording();
   const child = spawn("strace", ["-f", "-qq", "-y", "-s", "4096", "-u", "node", "-e", `trace=${calls}`, "-e", "signal=none", "-o", tracePath, ...argv], {
@@ -103,12 +104,23 @@ function runStep(info: Pick<Step, "package" | "action" | "command">, folder: str
   });
 }
 
-function installCommands({ folder, manifest }: Package): [string, string][] {
+function installCommands({ path, manifest }: Package): [string, string][] {
   const scripts = { ...manifest.scripts };
-  if (!scripts.install && !scripts.preinstall && existsSync(join(folder, "binding.gyp"))) {
+  if (!scripts.install && !scripts.preinstall && existsSync(join(path, "binding.gyp"))) {
     scripts.install = "node-gyp rebuild";
   }
   return ["preinstall", "install", "postinstall"].flatMap((name): [string, string][] => (scripts[name] ? [[name, scripts[name]]] : []));
+}
+
+// Finding the entry file runs none of the package's code, so the answer can't be faked.
+function loadCommand({ folder, parent }: Package): string | undefined {
+  const name = JSON.stringify(folder.slice(folder.lastIndexOf("node_modules/") + "node_modules/".length));
+  const ways = [
+    [`(await import("node:fs")).accessSync(new URL(import.meta.resolve(${name})))`, `await import(${name})`],
+    [`(await import("node:module")).createRequire(process.cwd() + "/").resolve(${name})`,
+      `(await import("node:module")).createRequire(process.cwd() + "/")(${name})`],
+  ] as const;
+  return ways.find(([check]) => spawnSync("node", ["--input-type=module", "-e", check], { cwd: parent, uid: user, gid: user, env: { PATH: process.env.PATH } }).status === 0)?.[1];
 }
 
 mkdirSync("/trace", { mode: 0o700 });
@@ -117,26 +129,32 @@ await startInternet();
 chmodSync("/nosybox", 0o711);
 chmodSync("/nosybox/job.json", 0o600);
 
-const target = Object.keys(readManifest(app).dependencies ?? {})[0]!;
-const packages = findPackages(app);
-const label = ({ manifest }: Package) => `${manifest.name}@${manifest.version}`;
-const targetPackage = packages.find(({ folder }) => folder === join(app, "node_modules", target))!;
-const ordered = [...packages.filter((item) => item !== targetPackage), targetPackage];
+const { target, packages, missing } = findPackages();
+const main = packages.find(({ folder }) => folder === `node_modules/${target}`);
+const ordered = job.only || !main ? packages : [...packages.filter((item) => item !== main), main];
+const loading = (job.only ? ordered : ordered.slice(-1)).map((item) => ({ item, command: loadCommand(item) }));
 
 const steps: Step[] = [];
 for (const item of ordered) {
   for (const [event, command] of installCommands(item)) {
-    steps.push(await runStep({ package: label(item), action: "install", command }, item.folder, ["sh", "-c", command], {
+    steps.push(await runStep({ package: item.label, action: "install", command, loads: "code" }, item.path, ["sh", "-c", command], {
       npm_lifecycle_event: event,
       npm_lifecycle_script: command,
-      npm_package_name: item.manifest.name ?? "",
-      npm_package_version: item.manifest.version ?? "",
+      npm_package_name: item.name,
+      npm_package_version: item.entry.version ?? "",
       npm_command: "install",
     }));
   }
 }
-const load = `await import(${JSON.stringify(target)})`;
-steps.push(await runStep({ package: label(targetPackage), action: "load", command: load }, app, ["node", "--input-type=module", "-e", load], {}));
+for (const { item, command } of loading) {
+  const info = { package: item.label, action: "load", command: command ?? "" } as const;
+  if (command) steps.push(await runStep({ ...info, loads: "code" }, item.parent, ["node", "--input-type=module", "-e", command], {}));
+  else {
+    const hasCode = readdirSync(item.path, { recursive: true }).some((file) => !String(file).startsWith("node_modules/") && /\.([cm]?js|node|wasm)$/.test(String(file)));
+    const loads = hasCode || item.manifest.bin || item.manifest.directories?.bin ? "parts" : "nothing";
+    steps.push({ ...info, loads, exitCode: 0, timedOut: false, incomplete: false, output: "", trace: "", lookups: [], names: {}, messages: [] });
+  }
+}
 
-const result: BoxResult = { target: label(targetPackage), packages: packages.map(label), steps };
+const result: BoxResult = { target: main?.label ?? "", packages: packages.map(({ label }) => label), missing, steps };
 process.stdout.write(JSON.stringify(result), () => process.exit(0));

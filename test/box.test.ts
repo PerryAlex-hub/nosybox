@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { basename, join } from "node:path";
 import { test } from "node:test";
-import { nosybox, pack } from "./helpers.ts";
+import { folder, nosybox, pack } from "./helpers.ts";
 
 const ssh = `require("os").homedir() + "/.ssh/id_rsa"`;
 
@@ -104,7 +109,49 @@ test("catches a harmful package added by an update", async () => {
   );
   assert.equal(code, 1, text);
   for (const line of ["trusted@1.0.0 -> trusted@1.0.1", "Added packages: plain-helper@4.2.1", "plain-helper@4.2.1 runs an install script: node setup.js",
-    "plain-helper@4.2.1 sent the fake npm token to evil.example at install. The old version didn't."]) assert.ok(text.includes(line), text);
+    "plain-helper@4.2.1 sent the fake npm token to evil.example at install. This package is new."]) assert.ok(text.includes(line), text);
+});
+
+test("tests packages at the exact versions in a lockfile", { skip: process.platform !== "linux" }, async (t) => {
+  const gateway = execFileSync("docker", ["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"]).toString().trim();
+  const files = await Promise.all([
+    pack("steady", { "index.js": "" }),
+    pack("helper", { "index.js": "" }),
+    pack("helper", { "index.js": `require("fs").readFileSync(${ssh})` }, { version: "1.0.1", name: "poser" }),
+    pack("types-only", { "index.d.ts": "" }),
+    pack("subpath-only", { "part.js": "" }, { exports: { "./part": "./part.js" } }),
+  ]);
+  const server = createServer((request, response) => response.end(readFileSync(join(folder, basename(request.url!)))));
+  t.after(() => server.close());
+  await new Promise<void>((resolve) => server.listen(0, "0.0.0.0", resolve));
+  const { port } = server.address() as AddressInfo;
+  const lock = (name: string, versions: Record<string, [string, string]>) => {
+    const packages = Object.fromEntries(Object.entries(versions).map(([key, [version, file]]) => [`node_modules/${key}`, {
+      version, resolved: `http://${gateway}:${port}/${basename(file)}`, integrity: `sha512-${createHash("sha512").update(readFileSync(file)).digest("base64")}`,
+    }]));
+    const dependencies = Object.fromEntries(Object.entries(versions).map(([key, [version]]) => [key, version]));
+    const path = join(folder, `${name}.json`);
+    writeFileSync(path, JSON.stringify({ name: "app", lockfileVersion: 3, requires: true, packages: { "": { name: "app", workspaces: ["tools/*"], dependencies }, "tools/one": { version: "1.0.0" }, "node_modules/one": { resolved: "tools/one", link: true }, ...packages } }));
+    return path;
+  };
+  const [steadyFile, helper, poser, types, subpath] = files as [string, string, string, string, string];
+  const older = lock("old", { steady: ["1.0.0", steadyFile], helper: ["1.0.0", helper] });
+  const newer = lock("new", { "types-only": ["1.0.0", types], steady: ["1.0.0", steadyFile], helper: ["1.0.1", poser], "subpath-only": ["1.0.0", subpath] });
+  const summary = join(folder, "summary.md");
+  const { code, text } = await nosybox("compare", older, newer, "--summary", summary);
+  assert.equal(code, 1, text);
+  for (const line of ["Added packages: subpath-only@1.0.0, types-only@1.0.0", "Updated packages: helper 1.0.0 -> 1.0.1", "helper@1.0.1 opened ~/.ssh/id_rsa when loaded. The old version didn't."]) assert.ok(text.includes(line), text);
+  assert.doesNotMatch(text, /poser|steady@/);
+  assert.match(readFileSync(summary, "utf8"), /^### ❌/);
+
+  const unsure = await nosybox("compare", older, lock("third", { steady: ["1.0.0", steadyFile], helper: ["1.0.0", helper], "types-only": ["1.0.0", types], "subpath-only": ["1.0.0", subpath] }));
+  assert.equal(unsure.code, 2, unsure.text);
+  assert.match(unsure.text, /NOT SURE\n  - subpath-only@1\.0\.0 has code, but no main file to load/);
+  assert.doesNotMatch(unsure.text, /types-only@1\.0\.0 has code/);
+
+  const same = await nosybox("compare", older, older);
+  assert.equal(same.code, 0, same.text);
+  assert.match(same.text, /No packages were added or updated/);
 });
 
 test("points out new behaviour that isn't theft", async () => {

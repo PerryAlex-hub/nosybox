@@ -68,6 +68,50 @@ CHANGED
 
 It also lists the packages an update adds, updates or removes. New behaviour isn't always bad, and this script only prints a message. It tells you where to look.
 
+## Check every pull request
+
+Nosybox is also a GitHub Action. It tests every package a pull request adds or updates, at the exact versions in `package-lock.json`, and comments the result. It runs on your own GitHub runner.
+
+Save this as `.github/workflows/nosybox.yml`:
+
+```yaml
+name: Nosybox
+on:
+  pull_request:
+    paths: ["**/package-lock.json"]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  nosybox:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: PerryAlex-hub/nosybox@main
+```
+
+The check fails when a package goes after the fake secrets. These settings are optional:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `lockfile` | `package-lock.json` | Path to the lockfile |
+| `strict` | `false` | Also fail when something is new or could not be tested |
+| `timeout` | `20` | Seconds for each install script, and for loading each package |
+| `registry` | npm | Download from another npm registry |
+| `comment` | `true` | Set to `false` to only use the job summary |
+
+- Pull requests from forks can't comment, so they only get the job summary.
+- Use `pull_request`, not `pull_request_target`, which would give code from forks access to your repository.
+- Only npm's `package-lock.json` works for now, not Yarn's or pnpm's lockfile.
+
+You can compare two lockfiles on your own machine too:
+
+```sh
+node dist/cli.js compare old/package-lock.json new/package-lock.json
+```
+
 ## Package files
 
 You can also check a file made by `npm pack`, such as `node dist/cli.js my-package-1.0.0.tgz`.
@@ -80,6 +124,7 @@ You can also check a file made by `npm pack`, such as `node dist/cli.js my-packa
 | `--memory` | `1g` | Memory limit for the box |
 | `--cpus` | `2` | CPU limit for the box |
 | `--registry` | npm | Download from another npm registry |
+| `--summary` | none | Also write the report to this file as Markdown |
 
 Exit codes: `0` means it passed, `1` means it touched or sent a fake secret, `2` means Nosybox could not tell, and `3` means a new version does something the old one didn't.
 
@@ -99,6 +144,8 @@ Exit codes: `0` means it passed, `1` means it touched or sent a fake secret, `2`
 - It runs install scripts and loads the package. It doesn't call the package's functions or run its commands.
 - It can't see a package read an environment variable, only send one.
 - It can't recognise a secret that was encrypted before it was sent. You still see where data went and how much.
+- A package without a main file can't be loaded, so its code isn't run. The report says "not sure".
+- Packages made only for Windows or macOS are listed, but not tested, because the box runs Linux.
 - A comparison runs each version once. Behaviour that only happens sometimes can look new, or be missed. Random names, long codes and version numbers are ignored.
 - The fake internet answers on common ports only. Connections to other ports are listed, but not what they would have sent.
 - Install scripts that download files will fail, because the fake internet doesn't have the real files. The report says so.

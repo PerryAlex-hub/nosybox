@@ -41,5 +41,8 @@ npm test
 | `src/trace.ts` | Turns the recording into events |
 | `src/analyse.ts` | Turns events and leaks into facts about each package |
 | `src/compare.ts` | Compares two versions |
+| `src/lockfile.ts` | Reads `package-lock.json` and finds what changed |
+| `src/project.ts` | Tests every changed package in a project |
+| `src/action.ts`, `action.yml` | The GitHub Action |
 | `src/report.ts` | Prints the result for one version |
 | `box/Dockerfile` | The box itself |

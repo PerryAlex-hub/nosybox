@@ -16,7 +16,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "check": "tsc",
-    "test": "npm run build && node --test test/*.test.ts",
+    "test": "npm run build && node --test --test-timeout=120000 test/*.test.ts",
     "test:unit": "node --test test/unit.test.ts",
     "prepack": "npm run build"
   },

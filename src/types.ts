@@ -3,6 +3,7 @@ export type Job = {
   files: Record<string, string>;
   env: Record<string, string>;
   seconds: number;
+  only?: string[];
 };
 
 export type Secrets = Record<string, string[]>;
@@ -24,6 +25,7 @@ export type Step = {
   exitCode: number | null;
   timedOut: boolean;
   incomplete: boolean;
+  loads: "code" | "parts" | "nothing";
   output: string;
   lookups: string[];
   names: Record<string, string>;
@@ -34,6 +36,7 @@ export type Step = {
 export type BoxResult = {
   target: string;
   packages: string[];
+  missing: string[];
   steps: Step[];
 };
 

@@ -2,18 +2,23 @@ import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { createReadStream, readFileSync } from "node:fs";
 import type { createBait } from "./bait.ts";
+import { rebuildProject, type Lockfile } from "./lockfile.ts";
 import type { BoxResult, Job } from "./types.ts";
 
 export type Options = { seconds: number; memory: string; cpus: string; registry?: string };
 
 const maxOutput = 400 * 1024 * 1024;
-const unpackAndRun = `
+const unpack = `
 let text = "";
 for await (const part of process.stdin) text += part;
 const { mkdirSync, writeFileSync } = await import("node:fs");
-mkdirSync("/nosybox", { mode: 0o700 });
-for (const [name, content] of Object.entries(JSON.parse(text))) writeFileSync("/nosybox/" + name, content);
-await import("/nosybox/runner.js");
+const { dirname } = await import("node:path");
+const folder = process.argv[1];
+mkdirSync(folder, { mode: 0o700, recursive: true });
+for (const [name, content] of Object.entries(JSON.parse(text))) {
+  mkdirSync(dirname(folder + "/" + name), { recursive: true });
+  writeFileSync(folder + "/" + name, content);
+}
 `;
 
 function docker(args: string[], input?: { file: string } | { text: string }): Promise<string> {
@@ -113,28 +118,35 @@ export async function findVersions({ image, options }: Box, spec: string): Promi
   }
 }
 
-export async function runInBox({ image, options, say }: Box, spec: string, bait: ReturnType<typeof createBait>): Promise<BoxResult> {
+export async function runInBox({ image, options, say }: Box, what: string | { lockfile: Lockfile; only: string[] }, bait: ReturnType<typeof createBait>): Promise<BoxResult> {
+  const title = typeof what === "string" ? what : `${what.only.length} package${what.only.length === 1 ? "" : "s"} from the lockfile`;
   const id = `nosybox-${randomBytes(6).toString("hex")}`;
   const limits = [...limitsFor(id, options), "-v", `${id}:/work`];
   running.add(id);
   try {
-    const isFile = spec.endsWith(".tgz");
-    if (isFile) {
-      await docker(["run", ...limits, "-i", "--network", "none", "--user", "node", image, "sh", "-c", "cat > /work/package.tgz"], { file: spec });
-    }
+    const locked = typeof what !== "string";
+    const isFile = !locked && what.endsWith(".tgz");
+    const prepare = [...limits, "-i", "--network", "none", "--user", "node", image];
+    if (isFile) await docker(["run", ...prepare, "sh", "-c", "cat > /work/package.tgz"], { file: what });
+    if (locked) await docker(["run", ...prepare, "node", "--input-type=module", "-e", unpack, "/work/app"], { text: JSON.stringify(rebuildProject(what.lockfile)) });
 
-    say(`Downloading ${spec} without running it.`);
-    const install = ["npm", "install", "--prefix", "/work/app", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error"];
-    if (options.registry) install.push("--registry", options.registry);
-    await docker(["run", ...limits, "--user", "node", "--workdir", "/work", image, ...install, "--", isFile ? "/work/package.tgz" : spec]);
+    say(`Downloading ${title} without running anything.`);
+    const flags = ["--prefix", "/work/app", "--ignore-scripts", "--allow-git=none", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error"];
+    if (options.registry) flags.push("--registry", options.registry);
+    const install = locked ? ["ci", ...flags] : ["install", ...flags, "--", isFile ? "/work/package.tgz" : what];
+    await docker(["run", ...limits, "--user", "node", "--workdir", "/work", image, "npm", ...install]);
 
-    say(`Running ${spec} in a sealed box with fake secrets and a fake internet.`);
-    const job: Job = { home: bait.home, files: bait.files, env: bait.env, seconds: options.seconds };
+    say(`Running ${title} in a sealed box with fake secrets and a fake internet.`);
+    const job: Job = { home: bait.home, files: bait.files, env: bait.env, seconds: options.seconds, only: locked ? what.only : undefined };
     const read = (name: string) => readFileSync(new URL(name, import.meta.url), "utf8");
-    const files = { "package.json": '{"type":"module"}', "job.json": JSON.stringify(job), "runner.js": read("runner.js"), "internet.js": read("internet.js") };
+    const files = {
+      "package.json": '{"type":"module"}',
+      "job.json": JSON.stringify(job),
+      ...Object.fromEntries(["runner.js", "internet.js", "lockfile.js"].map((name) => [name, read(name)])),
+    };
     const powers = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "NET_ADMIN", "NET_BIND_SERVICE", "SETGID", "SETUID", "SYS_PTRACE"].flatMap((name) => ["--cap-add", name]);
     const output = await docker(["run", ...limits, ...powers, "-i", "--network", "none", "--hostname", "dev-laptop",
-      image, "node", "--input-type=module", "-e", unpackAndRun], { text: JSON.stringify(files) });
+      image, "node", "--input-type=module", "-e", `${unpack}\nawait import("/nosybox/runner.js");`, "/nosybox"], { text: JSON.stringify(files) });
     return JSON.parse(output);
   } finally {
     await remove(id);

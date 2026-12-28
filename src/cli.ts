@@ -1,9 +1,13 @@
 #!/usr/bin/env node
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { createBait } from "./bait.ts";
 import { compareVersions } from "./compare.ts";
 import { findVersions, isPackageName, prepareBox, runInBox } from "./docker.ts";
-import { makeReport, type Report } from "./report.ts";
+import { readLockfile, type Lockfile } from "./lockfile.ts";
+import { compareLockfiles } from "./project.ts";
+import { makeReport, toMarkdown, type Report } from "./report.ts";
 
 const help = `See what an npm package really does before you trust it.
 
@@ -12,16 +16,25 @@ Usage:
   nosybox <file.tgz>         a package file made by npm pack
   nosybox compare <package>  compare the newest version with the one before it
   nosybox compare <old> <new>
+                             two versions, two .tgz files, or two package-lock.json files
 
 Options:
   --timeout <seconds>  time for each install script and for loading (default 20)
   --memory <size>      memory limit for the box (default 1g)
   --cpus <number>      CPU limit for the box (default 2)
   --registry <url>     download from another npm registry
+  --summary <file>     also write the report to this file as Markdown
   --help               show this help
 
 Exit codes: 0 passed, 1 touched or sent a fake secret, 2 could not tell,
             3 the new version does something the old one didn't.`;
+
+const isLockfile = (path: string) => basename(path).endsWith(".json");
+
+function openLockfile(path: string): Lockfile {
+  const manifest = join(dirname(path), "package.json");
+  return readLockfile(readFileSync(path, "utf8"), existsSync(manifest) ? readFileSync(manifest, "utf8") : undefined);
+}
 
 async function main(): Promise<number> {
   const { values, positionals } = parseArgs({
@@ -31,6 +44,7 @@ async function main(): Promise<number> {
       memory: { type: "string", default: "1g" },
       cpus: { type: "string", default: "2" },
       registry: { type: "string" },
+      summary: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -41,23 +55,31 @@ async function main(): Promise<number> {
   const comparing = positionals[0] === "compare" && positionals.length > 1;
   const specs = comparing ? positionals.slice(1) : positionals;
   if (specs.length === 0 || specs.length > (comparing ? 2 : 1)) throw new Error("Give one package to check, such as: nosybox left-pad");
-  const wrong = specs.find((spec) => !spec.endsWith(".tgz") && !isPackageName(spec));
+  const lockfiles = comparing && specs.length === 2 && specs.every(isLockfile);
+  const wrong = lockfiles ? undefined : specs.find((spec) => !spec.endsWith(".tgz") && !isPackageName(spec));
   if (wrong !== undefined) throw new Error(`"${wrong}" is not a package name or a .tgz file.`);
   if (comparing && specs.length === 1 && specs[0]!.endsWith(".tgz")) throw new Error("Give the old version too: nosybox compare <old> <new>");
   const seconds = Number(values.timeout);
   if (!(seconds > 0)) throw new Error("--timeout must be a number of seconds.");
 
-  const box = await prepareBox({ seconds, memory: values.memory, cpus: values.cpus, registry: values.registry }, (message) => console.error(message));
+  const options = { seconds, memory: values.memory, cpus: values.cpus, registry: values.registry };
+  const say = (message: string) => console.error(message);
   const bait = createBait();
   let report: Report;
-  if (comparing) {
+  if (lockfiles) {
+    const [older, newer] = specs.map(openLockfile) as [Lockfile, Lockfile];
+    report = await compareLockfiles(older, newer, options, bait, say) ?? { text: "No packages were added or updated.", verdict: "pass" };
+  } else if (comparing) {
+    const box = await prepareBox(options, say);
     const [older, newer] = specs.length === 2 ? specs as [string, string] : Object.values(await findVersions(box, specs[0]!)) as [string, string];
     const [before, after] = await Promise.all([runInBox(box, older, bait), runInBox(box, newer, bait)]);
     report = compareVersions(before, after, bait.secrets);
   } else {
+    const box = await prepareBox(options, say);
     report = makeReport(await runInBox(box, specs[0]!, bait), bait.secrets);
   }
   console.log(`\n${report.text}`);
+  if (values.summary) writeFileSync(values.summary, toMarkdown(report));
   return { pass: 0, fail: 1, unknown: 2, changed: 3 }[report.verdict];
 }
 
