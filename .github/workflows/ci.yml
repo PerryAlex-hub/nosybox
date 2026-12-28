@@ -45,3 +45,16 @@ jobs:
       - run: npm run build
       - run: npm run test:unit
       - run: node dist/cli.js --help
+
+  action:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./
+      - uses: ./
+        with:
+          lockfile: examples/project/package-lock.json

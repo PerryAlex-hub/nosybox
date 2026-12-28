@@ -1,0 +1,44 @@
+name: Nosybox
+description: Run the npm packages a pull request adds or updates in a sealed box, and comment what they do.
+author: Perry Alex
+branding:
+  icon: package
+  color: purple
+
+inputs:
+  lockfile:
+    description: Path to package-lock.json.
+    default: package-lock.json
+  strict:
+    description: Set to true to also fail when something is new or could not be tested.
+    default: "false"
+  timeout:
+    description: Seconds for each install script, and for loading each package.
+    default: "20"
+  registry:
+    description: Download from another npm registry.
+    default: ""
+  comment:
+    description: Set to false to turn off the pull request comment.
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        package-manager-cache: false
+    - shell: bash
+      run: |
+        npm ci --prefix "$GITHUB_ACTION_PATH" --ignore-scripts --no-audit --no-fund
+        npm run build --prefix "$GITHUB_ACTION_PATH"
+        node "$GITHUB_ACTION_PATH/dist/action.js"
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        LOCKFILE: ${{ inputs.lockfile }}
+        STRICT: ${{ inputs.strict }}
+        TIMEOUT: ${{ inputs.timeout }}
+        REGISTRY: ${{ inputs.registry }}
+        COMMENT: ${{ inputs.comment }}
