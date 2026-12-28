@@ -1,0 +1,41 @@
+{
+  "name": "nosybox",
+  "version": "0.1.0",
+  "description": "See what an npm package really does before you trust it.",
+  "type": "module",
+  "bin": {
+    "nosybox": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "box"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "check": "tsc",
+    "test": "npm run build && node --test test/*.test.ts",
+    "test:unit": "node --test test/unit.test.ts",
+    "prepack": "npm run build"
+  },
+  "keywords": [
+    "npm",
+    "security",
+    "supply-chain",
+    "sandbox",
+    "malware",
+    "cli"
+  ],
+  "author": "Perry Alex",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PerryAlex-hub/nosybox.git"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "typescript": "^7.1.2"
+  }
+}
