@@ -2,7 +2,7 @@
 
 This project follows [Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-28
 
 ### Added
 
@@ -14,3 +14,5 @@ This project follows [Semantic Versioning](https://semver.org).
 - A GitHub Action that tests the packages a pull request adds or updates, and comments the result.
 - `nosybox compare` also accepts two `package-lock.json` files, and `--summary` writes a Markdown report.
 - `--report` saves a page that plays the test back.
+
+[0.1.0]: https://github.com/PerryAlex-hub/nosybox/releases/tag/v0.1.0
