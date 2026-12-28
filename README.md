@@ -41,6 +41,35 @@ FAIL
   - my-package@1.0.0 sent the fake GitHub token to evil.example when loaded.
 ```
 
+## Compare two versions
+
+Most attacks arrive as an update to a package people already trust. This compares the newest version with the one before it:
+
+```sh
+node dist/cli.js compare axios
+```
+
+Or name both versions:
+
+```sh
+node dist/cli.js compare core-js@2.6.5 core-js@2.6.12
+```
+
+```text
+core-js@2.6.5 -> core-js@2.6.12
+
+New behaviour
+  - core-js@2.6.12 runs an install script: node -e "try{require('./postinstall')}catch(e){}"
+  - core-js@2.6.12 started node -e try{require('./postinstall')}catch(e){} at install
+
+CHANGED
+  The new version does things the old one didn't. Check that they make sense.
+```
+
+It also lists the packages an update adds, updates or removes. New behaviour isn't always bad, and this script only prints a message. It tells you where to look.
+
+## Package files
+
 You can also check a file made by `npm pack`, such as `node dist/cli.js my-package-1.0.0.tgz`.
 
 ## Options
@@ -52,7 +81,7 @@ You can also check a file made by `npm pack`, such as `node dist/cli.js my-packa
 | `--cpus` | `2` | CPU limit for the box |
 | `--registry` | npm | Download from another npm registry |
 
-Exit codes: `0` means it passed, `1` means it touched or sent a fake secret, and `2` means Nosybox could not tell.
+Exit codes: `0` means it passed, `1` means it touched or sent a fake secret, `2` means Nosybox could not tell, and `3` means a new version does something the old one didn't.
 
 ## How it works
 
@@ -70,6 +99,7 @@ Exit codes: `0` means it passed, `1` means it touched or sent a fake secret, and
 - It runs install scripts and loads the package. It doesn't call the package's functions or run its commands.
 - It can't see a package read an environment variable, only send one.
 - It can't recognise a secret that was encrypted before it was sent. You still see where data went and how much.
+- A comparison runs each version once. Behaviour that only happens sometimes can look new, or be missed. Random names, long codes and version numbers are ignored.
 - The fake internet answers on common ports only. Connections to other ports are listed, but not what they would have sent.
 - Install scripts that download files will fail, because the fake internet doesn't have the real files. The report says so.
 - When a package is loaded, its dependencies load with it, so their actions are listed under that package.

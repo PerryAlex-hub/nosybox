@@ -33,7 +33,7 @@ export type Step = {
 
 export type BoxResult = {
   target: string;
-  packages: number;
+  packages: string[];
   steps: Step[];
 };
 

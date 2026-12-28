@@ -138,5 +138,5 @@ for (const item of ordered) {
 const load = `await import(${JSON.stringify(target)})`;
 steps.push(await runStep({ package: label(targetPackage), action: "load", command: load }, app, ["node", "--input-type=module", "-e", load], {}));
 
-const result: BoxResult = { target: label(targetPackage), packages: packages.length, steps };
+const result: BoxResult = { target: label(targetPackage), packages: packages.map(label), steps };
 process.stdout.write(JSON.stringify(result), () => process.exit(0));

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { createBait } from "../src/bait.ts";
-import { isPackageName } from "../src/docker.ts";
+import { steady } from "../src/compare.ts";
+import { isPackageName, pickPrevious } from "../src/docker.ts";
 import { findLeaks, findSecrets } from "../src/leaks.ts";
 import { readTrace, unescape } from "../src/trace.ts";
 import type { Message, Step } from "../src/types.ts";
@@ -76,4 +77,19 @@ test("finds a secret split into pieces", () => {
   const hex = Buffer.from(token).toString("hex");
   const { leaks } = findLeaks(step([`${hex.slice(0, 40)}.evil.example`, `${hex.slice(40)}.Evil.example`], []), secrets);
   assert.deepEqual(leaks, [{ secret: "GitHub token", to: "evil.example (hidden in its web address)" }]);
+});
+
+test("picks the version before", () => {
+  const versions = ["0.9.0", "1.9.0", "1.10.0", "2.0.0-beta.1", "2.0.0", "1.10.1"];
+  assert.equal(pickPrevious(versions, "2.0.0"), "1.10.1");
+  assert.equal(pickPrevious(versions, "1.10.0"), "1.9.0");
+  assert.equal(pickPrevious(versions, "0.9.0"), undefined);
+});
+
+test("keeps real differences when it removes random names", () => {
+  const same = (first: string, second: string) => steady(first, ["1.0.0"]) === steady(second, ["1.0.0"]);
+  assert.ok(same("start ls /tmp/a1b2", "start ls /tmp/zz9"));
+  assert.ok(!same("contact 1.2.3.4:443", "contact 5.6.7.8:443"));
+  assert.ok(!same("GET https://a.example/x", "GET https://b.example/x"));
+  assert.ok(!same("start curl a.example", "start wget a.example"));
 });
