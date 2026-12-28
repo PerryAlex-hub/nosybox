@@ -34,7 +34,11 @@ function listChanges(older: BoxResult, newer: BoxResult): Record<"added" | "upda
   return changes;
 }
 
-export function compareVersions(older: BoxResult, newer: BoxResult, secrets: Secrets): Report {
+const listSome = (items: string[]) => items.slice(0, 10).join(", ") + (items.length > 10 ? `, and ${items.length - 10} more` : "");
+
+export type ProjectNotes = { altered: string[]; otherSystems: string[]; notInstalled: string[] };
+
+export function compareVersions(older: BoxResult, newer: BoxResult, secrets: Secrets, project?: ProjectNotes): Report {
   const [before, after] = [analyse(older, secrets), analyse(newer, secrets)];
   const keyFor = (result: BoxResult) => {
     const versions = result.packages.map(versionOf);
@@ -53,20 +57,25 @@ export function compareVersions(older: BoxResult, newer: BoxResult, secrets: Sec
   const packages = listChanges(older, newer);
   const fresh = [...new Set(after.flatMap((step) => [...scriptFacts(step), ...step.facts].filter((fact) => isNew(step, fact)).map((fact) => sentence(step, fact))))];
   const gone = [...known].filter((key) => !current.has(key)).length;
-  const problems = after.flatMap((step) => step.problems.map((fact) => `${sentence(step, fact)}. ${isNew(step, fact) ? "The old version didn't." : "The old version did too."}`));
-  const unsure = [...before, ...after].flatMap((step) => step.unsure);
+  const names = new Set(older.packages.map(nameOf));
+  const problems = after.flatMap((step) => step.problems.map((fact) => `${sentence(step, fact)}. ${!names.has(nameOf(step.package)) ? "This package is new." : isNew(step, fact) ? "The old version didn't." : "The old version did too."}`));
+  const unsure = after.flatMap((step) => step.unsure);
+  unsure.push(...(project?.notInstalled ?? []).map((label) => `${clean(label)} was not installed, so it was not tested.`));
 
-  const lines = [`${clean(older.target)} -> ${clean(newer.target)}`, ""];
+  const altered = project?.altered ?? [];
+  const lines = [project ? "Changes in package-lock.json" : `${clean(older.target)} -> ${clean(newer.target)}`, ""];
+  if (altered.length > 0) lines.push(`Same version, but different contents: ${altered.map(clean).join(", ")}`, "");
   if (packages.added.length > 0) lines.push(`Added packages: ${packages.added.join(", ")}`, "");
   for (const [title, items] of [["Updated", packages.updated], ["Removed", packages.removed]] as const) {
-    if (items.length > 0) lines.push(`${title} packages: ${items.slice(0, 10).join(", ")}${items.length > 10 ? `, and ${items.length - 10} more` : ""}`, "");
+    if (items.length > 0) lines.push(`${title} packages: ${listSome(items)}`, "");
   }
+  if (project && project.otherSystems.length > 0) lines.push(`Not tested, because they are for other systems: ${listSome(project.otherSystems.map(clean))}`, "");
   lines.push("New behaviour", ...(fresh.length > 0 ? fresh.map((item) => `  - ${item}`) : ["  none"]), "");
   if (gone > 0) lines.push(`${gone} old ${gone === 1 ? "behaviour is" : "behaviours are"} gone.`, "");
 
   if (problems.length > 0) lines.push("FAIL", ...problems.map((problem) => `  - ${problem}`));
   else if (unsure.length > 0) lines.push("NOT SURE", ...unsure.map((reason) => `  - ${reason}`));
-  else if (fresh.length > 0) lines.push("CHANGED", "  The new version does things the old one didn't. Check that they make sense.");
+  else if (fresh.length + altered.length > 0) lines.push("CHANGED", "  Something is different. Check that it makes sense.");
   else lines.push("SAME", "  Nothing new was seen. That doesn't prove it is safe.");
-  return { text: lines.join("\n"), verdict: problems.length > 0 ? "fail" : unsure.length > 0 ? "unknown" : fresh.length > 0 ? "changed" : "pass" };
+  return { text: lines.join("\n"), verdict: problems.length > 0 ? "fail" : unsure.length > 0 ? "unknown" : fresh.length + altered.length > 0 ? "changed" : "pass" };
 }

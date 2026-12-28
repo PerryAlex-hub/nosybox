@@ -80,7 +80,11 @@ function analyseStep(step: Step, secrets: Secrets): StepFacts {
   const unsure: string[] = [];
   let note: string | undefined;
 
-  if (step.incomplete) unsure.push(`${who} could not be fully recorded ${when}.`);
+  if (step.loads === "nothing") note = "has no code to load";
+  else if (step.loads === "parts") {
+    note = "has code, but no main file to load";
+    unsure.push(`${who} has code, but no main file to load, so that code was not run.`);
+  } else if (step.incomplete) unsure.push(`${who} could not be fully recorded ${when}.`);
   else if (step.timedOut) note = "stopped when its time ran out";
   else if (step.exitCode !== 0) {
     note = `failed: ${short(step.output.split("\n").find((line) => /error/i.test(line)) ?? `exit code ${step.exitCode}`)}`;

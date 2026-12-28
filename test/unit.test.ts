@@ -5,6 +5,8 @@ import { createBait } from "../src/bait.ts";
 import { steady } from "../src/compare.ts";
 import { isPackageName, pickPrevious } from "../src/docker.ts";
 import { findLeaks, findSecrets } from "../src/leaks.ts";
+import { findChanges, readLockfile, rebuildProject } from "../src/lockfile.ts";
+import { toMarkdown } from "../src/report.ts";
 import { readTrace, unescape } from "../src/trace.ts";
 import type { Message, Step } from "../src/types.ts";
 
@@ -92,4 +94,29 @@ test("keeps real differences when it removes random names", () => {
   assert.ok(!same("contact 1.2.3.4:443", "contact 5.6.7.8:443"));
   assert.ok(!same("GET https://a.example/x", "GET https://b.example/x"));
   assert.ok(!same("start curl a.example", "start wget a.example"));
+});
+
+const lock = (packages: object) => readLockfile(JSON.stringify({ packages }));
+
+test("finds what changed in a lockfile", () => {
+  const older = lock({ "": {}, "node_modules/a": { version: "1.0.0", integrity: "sha512-x" }, "node_modules/b": { version: "1.0.0" }, "node_modules/same": { version: "1.0.0", integrity: "sha512-s" } });
+  const newer = lock({
+    "": {}, "node_modules/a": { version: "1.0.0", integrity: "sha512-y" }, "node_modules/b": { version: "2.0.0" }, "node_modules/same": { version: "1.0.0", integrity: "sha512-s" },
+    "node_modules/b/node_modules/@c/d": { version: "3.0.0" }, "node_modules/nick": { name: "real", version: "1.0.0" }, "node_modules/local": { resolved: "local", link: true },
+  });
+  const { before, after, altered } = findChanges(older, newer);
+  assert.deepEqual(after.map(({ label }) => label), ["a@1.0.0", "b@2.0.0", "@c/d@3.0.0", "real@1.0.0"]);
+  assert.deepEqual(before.map(({ label }) => label), ["a@1.0.0", "b@1.0.0"]);
+  assert.deepEqual(altered, ["a@1.0.0"]);
+  assert.throws(() => readLockfile("{}"), /too old/);
+});
+
+test("rebuilds a project without writing outside it", () => {
+  const files = rebuildProject(lock({ "": { name: "app" }, "tools/one": { version: "1.0.0" }, "../out": {}, "/etc": {}, "node_modules/a": {} }));
+  assert.deepEqual(Object.keys(files), ["package-lock.json", "package.json", "tools/one/package.json"]);
+});
+
+test("package text can't break out of the comment", () => {
+  const markdown = toMarkdown({ text: "a\n~~~\n@someone", verdict: "pass" });
+  assert.equal(markdown.match(/~~~/g)!.length, 2);
 });
